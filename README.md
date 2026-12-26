@@ -63,6 +63,10 @@ See `CREDITS.md` and `THIRD_PARTY_NOTICES.md` for the complete list.
    **Escolher pasta** (Choose folder) and then **Escanear** (Scan).
 4. Pick an outfit and preset, then **Build** one outfit at a time.
    (Batch Build is intentionally not the recommended path here.)
+5. Since v2.0 the right panel shows a 3D preview (untextured) that updates
+   as you move sliders; drag to rotate, pinch to zoom, **Frente/Lado/Reset**
+   to frame it. **Salvar preset** stores your current slider values as a
+   new preset in the list.
 
 ## Building
 

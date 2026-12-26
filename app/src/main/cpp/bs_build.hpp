@@ -90,6 +90,17 @@ SliderSetInfo parseSliderSet(const std::string& ospPath, const std::string& setN
 // resulting NIF(s) into request.outputDir.
 BuildResult buildOutfit(const BuildRequest& request);
 
+// Preview: same morph application as buildOutfit, but returns the morphed
+// geometry of every shape in the input NIF as a compact binary blob instead
+// of writing NIFs. Layout (little-endian):
+//   'BSPV' u32 version=1 u32 shapeCount
+//   per shape: u16 nameLen, name bytes, u32 vertCount, u32 triCount,
+//              f32 verts[vertCount*3], f32 normals[vertCount*3],
+//              u16 tris[triCount*3]
+// On error returns 'BSPE' + u16 msgLen + message bytes.
+// useBig selects bigValues (weight _1) vs smallValues (weight _0).
+std::vector<uint8_t> previewMesh(const BuildRequest& request, bool useBig);
+
 // Serializes a parsed slider set to JSON (used by nativeParseSliderSet).
 std::string sliderSetToJson(const SliderSetInfo& set);
 

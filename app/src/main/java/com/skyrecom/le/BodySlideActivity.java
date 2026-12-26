@@ -8,6 +8,8 @@ import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
 import android.os.Environment;
+import android.os.Handler;
+import android.os.Looper;
 import android.provider.DocumentsContract;
 import android.provider.Settings;
 import android.util.Xml;
@@ -37,6 +39,12 @@ public class BodySlideActivity extends Activity {
   private TextView logView, statusView, warnView;
   private CheckBox bigMode, genWeights;
   private Button buildBtn, batchBtn, scanBtn;
+  private PreviewView previewView;
+  private TextView previewStatus;
+  private final ExecutorService previewExec=Executors.newSingleThreadExecutor();
+  private final Handler previewHandler=new Handler(Looper.getMainLooper());
+  private int previewGen=0;
+  private Runnable previewPending;
   private final List<SetEntry> sets=new ArrayList<>();
   private final List<Preset> presets=new ArrayList<>();
   private final List<SliderDef> defs=new ArrayList<>();
@@ -46,9 +54,29 @@ public class BodySlideActivity extends Activity {
 
   @Override protected void onCreate(Bundle b){
     super.onCreate(b);
+    LinearLayout panes=new LinearLayout(this); panes.setOrientation(LinearLayout.HORIZONTAL);
+    panes.setBackgroundColor(Color.rgb(18,20,24));
     ScrollView scroll=new ScrollView(this);
     LinearLayout root=new LinearLayout(this); root.setOrientation(LinearLayout.VERTICAL); root.setPadding(24,20,24,24);
-    root.setBackgroundColor(Color.rgb(18,20,24)); scroll.addView(root);
+    scroll.addView(root);
+    panes.addView(scroll,new LinearLayout.LayoutParams(0,LinearLayout.LayoutParams.MATCH_PARENT,1.15f));
+    LinearLayout previewPane=new LinearLayout(this); previewPane.setOrientation(LinearLayout.VERTICAL);
+    previewPane.setPadding(12,20,24,24);
+    TextView previewTitle=label("Preview"); previewPane.addView(previewTitle);
+    previewView=new PreviewView(this);
+    previewPane.addView(previewView,new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT,0,1f));
+    previewStatus=text("Escolha um outfit para ver o preview.",13);
+    previewStatus.setTextColor(Color.rgb(180,220,255)); previewPane.addView(previewStatus);
+    LinearLayout previewBtns=row();
+    Button frontBtn=button("Frente"), sideBtn=button("Lado"), resetBtn=button("Reset");
+    previewBtns.addView(frontBtn,weight()); previewBtns.addView(sideBtn,weight()); previewBtns.addView(resetBtn,weight());
+    previewPane.addView(previewBtns);
+    TextView previewHint=text("Arraste pra girar • pinça pra zoom • atualiza ao mexer nos sliders",12);
+    previewHint.setTextColor(Color.GRAY); previewPane.addView(previewHint);
+    panes.addView(previewPane,new LinearLayout.LayoutParams(0,LinearLayout.LayoutParams.MATCH_PARENT,1f));
+    frontBtn.setOnClickListener(v->previewView.resetView());
+    sideBtn.setOnClickListener(v->previewView.sideView());
+    resetBtn.setOnClickListener(v->previewView.resetView());
     TextView title=text("BodySlide LE",26); title.setTextColor(Color.WHITE); root.addView(title);
     TextView sub=text("APK separado • motor BodyTool • usa a cópia selecionada do jogo • backup antes de gravar",14);
     sub.setTextColor(Color.LTGRAY); root.addView(sub);
@@ -69,10 +97,12 @@ public class BodySlideActivity extends Activity {
     row2.addView(bigMode,weight()); row2.addView(genWeights,weight()); root.addView(row2);
     sliderBox=new LinearLayout(this); sliderBox.setOrientation(LinearLayout.VERTICAL); root.addView(sliderBox);
     LinearLayout row3=row(); buildBtn=button("Build"); batchBtn=button("Batch Build");
-    row3.addView(buildBtn,weight()); row3.addView(batchBtn,weight()); root.addView(row3);
+    Button savePresetBtn=button("Salvar preset");
+    row3.addView(buildBtn,weight()); row3.addView(batchBtn,weight()); row3.addView(savePresetBtn,weight()); root.addView(row3);
+    savePresetBtn.setOnClickListener(v->savePreset());
     root.addView(label("Log"));
     logView=text("",13); logView.setTextColor(Color.rgb(210,255,210)); logView.setTextIsSelectable(true); root.addView(logView);
-    setContentView(scroll);
+    setContentView(panes);
 
     scanBtn.setOnClickListener(v->scan());
     pick.setOnClickListener(v->{ try{ startActivityForResult(new Intent(Intent.ACTION_OPEN_DOCUMENT_TREE),77); }catch(Exception e){ log("Seletor indisponível: "+e.getMessage()); } });
@@ -85,7 +115,7 @@ public class BodySlideActivity extends Activity {
       public void onItemSelected(AdapterView<?> p,View v,int pos,long id){ if(pos>=0&&pos<presets.size()) applyPreset(presets.get(pos)); }
       public void onNothingSelected(AdapterView<?> p){}
     });
-    bigMode.setOnCheckedChangeListener((v,c)->renderSliders());
+    bigMode.setOnCheckedChangeListener((v,c)->{ renderSliders(); schedulePreview(150); });
     buildBtn.setOnClickListener(v->confirmBuild(false));
     batchBtn.setOnClickListener(v->confirmBuild(true));
     log("Core: "+NativeBridge.INSTANCE.coreInfo());
@@ -110,14 +140,17 @@ public class BodySlideActivity extends Activity {
     boolean copy=r.contains("teste")||r.contains("copia")||r.contains("cópia")||r.contains("copy")||r.contains("backup")||r.contains("skyrecom");
     warnView.setText(copy?"":"⚠ Esta parece a pasta principal do jogo. Para o primeiro teste, use uma cópia (ex.: Skyrim-SkyRecom-Teste). O Build grava meshes em Data/ (com backup).");
   }
-  @Override protected void onDestroy(){ exec.shutdownNow(); super.onDestroy(); }
+  @Override protected void onDestroy(){ exec.shutdownNow(); previewExec.shutdownNow(); super.onDestroy(); }
+  @Override protected void onPause(){ super.onPause(); if(previewView!=null) previewView.onPause(); }
+  @Override protected void onResume(){ super.onResume(); if(previewView!=null) previewView.onResume(); }
 
   private TextView text(String s,int sp){ TextView t=new TextView(this); t.setText(s); t.setTextSize(sp); t.setPadding(0,8,0,8); return t; }
   private TextView label(String s){ TextView t=text(s,15); t.setTextColor(Color.rgb(255,214,140)); return t; }
   private Button button(String s){ Button b=new Button(this); b.setText(s); return b; }
   private LinearLayout row(){ LinearLayout l=new LinearLayout(this); l.setOrientation(LinearLayout.HORIZONTAL); return l; }
   private LinearLayout.LayoutParams weight(){ return new LinearLayout.LayoutParams(0,LinearLayout.LayoutParams.WRAP_CONTENT,1f); }
-  private void log(String s){ runOnUiThread(()->{ logView.append(s+"\n"); }); }
+  private volatile boolean quietLog=false;
+  private void log(String s){ if(quietLog) return; runOnUiThread(()->{ logView.append(s+"\n"); }); }
   private void status(String s){ runOnUiThread(()->statusView.setText(s)); }
   private boolean hasStorage(){ return Build.VERSION.SDK_INT<30 || Environment.isExternalStorageManager(); }
   private void requestStorage(){
@@ -286,14 +319,14 @@ public class BodySlideActivity extends Activity {
               if(p.set!=null&&p.set.equalsIgnoreCase(s.name)){ if(p.name.toLowerCase(Locale.US).contains("cesar")){best=i;break;} if(best<0)best=i; } }
             if(best>=0){ presetSpinner.setSelection(best); applyPreset(presets.get(best)); }
           }
-          renderSliders();
+          renderSliders(); schedulePreview(150);
         });
       }catch(Exception e){ log("ERRO sliders "+s.name+": "+e.getMessage()); }
     });
   }
   private void applyPreset(Preset p){
     for(SliderDef d:defs){ float[] v=p.values.get(d.name); values.put(d.name,v==null?new float[]{d.defBig,d.defSmall}:new float[]{v[0],v[1]}); }
-    log("Preset aplicado: "+p.name); renderSliders();
+    log("Preset aplicado: "+p.name); renderSliders(); schedulePreview(150);
   }
   private void renderSliders(){
     sliderBox.removeAllViews(); final int idx=bigMode.isChecked()?0:1;
@@ -304,8 +337,8 @@ public class BodySlideActivity extends Activity {
       TextView lab=text(d.name+"  "+Math.round(v[idx]),14); lab.setTextColor(Color.WHITE); sliderBox.addView(lab);
       SeekBar sb=new SeekBar(this); sb.setMax(500); sb.setProgress(Math.max(0,Math.min(500,Math.round(v[idx]+200))));
       sb.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener(){
-        public void onProgressChanged(SeekBar s,int prog,boolean user){ fv[idx]=prog-200; lab.setText(fd.name+"  "+Math.round(fv[idx])); }
-        public void onStartTrackingTouch(SeekBar s){} public void onStopTrackingTouch(SeekBar s){}
+        public void onProgressChanged(SeekBar s,int prog,boolean user){ fv[idx]=prog-200; lab.setText(fd.name+"  "+Math.round(fv[idx])); if(user) schedulePreview(600); }
+        public void onStartTrackingTouch(SeekBar s){} public void onStopTrackingTouch(SeekBar s){ schedulePreview(120); }
       });
       sliderBox.addView(sb);
     }
@@ -369,7 +402,8 @@ public class BodySlideActivity extends Activity {
     }
     return cur;
   }
-  private ResolvedInput resolveInput(SetEntry s,File staging) throws IOException{
+  private ResolvedInput resolveInput(SetEntry s,File staging) throws IOException{ return resolveInput(s,staging,false); }
+  private ResolvedInput resolveInput(SetEntry s,File staging,boolean quiet) throws IOException{
     ResolvedInput r=new ResolvedInput(); r.meta=readMeta(s);
     File shape=shapeDataDir();
     String source=normRel(r.meta.source);
@@ -425,6 +459,88 @@ public class BodySlideActivity extends Activity {
     log("Build "+s.name+": entrada NÃO encontrada. Esperada="+r.input.getAbsolutePath()+" tentativas="+tried);
     return r;
   }
+  private void schedulePreview(long delayMs){
+    if(previewPending!=null) previewHandler.removeCallbacks(previewPending);
+    previewPending=this::runPreview;
+    previewHandler.postDelayed(previewPending,delayMs);
+  }
+  private void runPreview(){
+    int pos=outfitSpinner.getSelectedItemPosition();
+    if(pos<0||pos>=sets.size()||defs.isEmpty()) return;
+    final SetEntry s=sets.get(pos);
+    final boolean useBig=bigMode.isChecked();
+    final Map<String,float[]> snap=new LinkedHashMap<>();
+    for(SliderDef d:defs){ float[] v=values.get(d.name);
+      snap.put(d.name,v==null?new float[]{d.defBig,d.defSmall}:v.clone()); }
+    final int gen=++previewGen;
+    previewStatus.setText("Preview: gerando "+s.name+"...");
+    previewExec.execute(()->{
+      try{
+        File staging=new File(getCacheDir(),"preview-staging");
+        ResolvedInput resolved;
+        quietLog=true;
+        try{ resolved=resolveInput(s,staging,true); } finally{ quietLog=false; }
+        String[] names=snap.keySet().toArray(new String[0]);
+        float[] big=new float[names.length],small=new float[names.length];
+        for(int i=0;i<names.length;i++){ big[i]=snap.get(names[i])[0]; small[i]=snap.get(names[i])[1]; }
+        byte[] blob=NativeBridge.INSTANCE.previewMesh(resolved.base.getAbsolutePath(),
+            s.file.getAbsolutePath(),s.name,useBig,names,big,small);
+        PreviewView.Parsed parsed=PreviewView.parse(blob);
+        runOnUiThread(()->{
+          if(gen!=previewGen) return;
+          if(parsed.error!=null){ previewStatus.setText("Preview indisponível: "+parsed.error); return; }
+          previewView.setMesh(parsed);
+          previewStatus.setText("Preview "+s.name+" ("+(useBig?"BIG":"SMALL")+"): "
+              +parsed.shapes.size()+" shapes • "+parsed.tris+" triângulos • sem textura");
+        });
+      }catch(Exception e){
+        runOnUiThread(()->{ if(gen==previewGen) previewStatus.setText("Preview indisponível: "+e.getMessage()); });
+      }
+    });
+  }
+  private void savePreset(){
+    int pos=outfitSpinner.getSelectedItemPosition();
+    if(pos<0||pos>=sets.size()||defs.isEmpty()){ Toast.makeText(this,"Escaneie e escolha um outfit",Toast.LENGTH_SHORT).show(); return; }
+    final SetEntry s=sets.get(pos);
+    final EditText input=new EditText(this); input.setHint("Nome do preset (ex.: Meu Corpo 1)");
+    new AlertDialog.Builder(this).setTitle("Salvar preset").setView(input)
+      .setNegativeButton("Cancelar",null)
+      .setPositiveButton("Salvar",(d,w)->{
+        String name=input.getText().toString().trim();
+        if(name.isEmpty()){ Toast.makeText(this,"Dê um nome ao preset",Toast.LENGTH_SHORT).show(); return; }
+        exec.execute(()->{
+          try{
+            File dir=childCI(projectDir(),"SliderPresets"); dir.mkdirs();
+            String fileName="Cesar-"+name.replaceAll("[^A-Za-z0-9._-]","_")+".xml";
+            File out=new File(dir,fileName);
+            StringBuilder sb=new StringBuilder();
+            sb.append("<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<SliderPresets>\n");
+            sb.append("    <Preset name=\"").append(escXml(name)).append("\" set=\"").append(escXml(s.name)).append("\">\n");
+            for(SliderDef def:defs){ float[] v=values.get(def.name);
+              float bv=v==null?def.defBig:v[0], sv=v==null?def.defSmall:v[1];
+              sb.append("        <SetSlider name=\"").append(escXml(def.name))
+                .append("\" size=\"big\" value=\"").append(trimNum(bv)).append("\" />\n");
+              sb.append("        <SetSlider name=\"").append(escXml(def.name))
+                .append("\" size=\"small\" value=\"").append(trimNum(sv)).append("\" />\n");
+            }
+            sb.append("    </Preset>\n</SliderPresets>\n");
+            try(OutputStream os=new FileOutputStream(out)){ os.write(sb.toString().getBytes(StandardCharsets.UTF_8)); }
+            Preset p=new Preset(); p.name=name; p.set=s.name;
+            for(SliderDef def:defs){ float[] v=values.get(def.name);
+              p.values.put(def.name,v==null?new float[]{def.defBig,def.defSmall}:v.clone()); }
+            runOnUiThread(()->{
+              presets.add(p);
+              presetSpinner.setAdapter(new ArrayAdapter<>(this,android.R.layout.simple_spinner_dropdown_item,presets));
+              presetSpinner.setSelection(presets.size()-1);
+              log("Preset salvo: "+out.getAbsolutePath());
+              Toast.makeText(this,"Preset salvo: "+name,Toast.LENGTH_SHORT).show();
+            });
+          }catch(Exception e){ log("ERRO salvar preset: "+e.getMessage()); }
+        });
+      }).show();
+  }
+  private static String escXml(String s){ return s.replace("&","&amp;").replace("<","&lt;").replace(">","&gt;").replace("\"","&quot;"); }
+  private static String trimNum(float v){ return v==Math.round(v)?String.valueOf(Math.round(v)):String.valueOf(v); }
   private void confirmBuild(boolean batch){
     if(busy){ Toast.makeText(this,"Aguarde",Toast.LENGTH_SHORT).show(); return; }
     if(sets.isEmpty()){ Toast.makeText(this,"Escaneie primeiro",Toast.LENGTH_SHORT).show(); return; }

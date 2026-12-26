@@ -1,5 +1,25 @@
 # Release notes
 
+## v2.0 — Preview 3D
+
+Adds a PC-BodySlide-style 3D preview to the standalone app, confirmed
+working on Cesar's POCO F7 (screenshot 2026-12-26).
+
+- Two-panel landscape screen: controls | OpenGL preview (untextured,
+  skin-tone body, colored outfit pieces)
+- Drag to rotate, pinch to zoom, Frente / Lado / Reset buttons
+- Preview updates when sliders, preset, outfit or BIG/SMALL change, using
+  the exact same morph path as Build (`previewMesh` in the native core,
+  shared `prepareSet`) — what you see is the geometry Build writes
+- New "Salvar preset" button: saves current BIG+SMALL values as
+  `SliderPresets/Cesar-<name>.xml` and adds it to the preset list
+- Package `com.cesar.bodyslide.le`, versionCode 2, versionName 2.0-preview;
+  same signing certificate as v1.0, installs over it keeping permission
+  and folder choice
+
+SHA-256 of the v2 APK (`bodyslide-le-standalone-v2.apk`):
+`7435c740474bc2d0d592382c9ad89a857e4fe4bebd104a0ad18cd636f9a95aac`
+
 ## v1.0 — BodySlide LE Standalone
 
 First standalone release: a BodySlide-only APK that installs beside SkyRecom

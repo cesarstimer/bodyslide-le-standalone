@@ -226,3 +226,54 @@ Java_com_bodyslide_android_NativeBridge_nativeBuildPlan(
     LOGI("Build plan requested for outfit '%s'", outfit.c_str());
     return env->NewStringUTF(result.c_str());
 }
+
+extern "C" JNIEXPORT jbyteArray JNICALL
+Java_com_bodyslide_android_NativeBridge_nativePreviewMesh(
+        JNIEnv* env,
+        jclass /*clazz*/,
+        jstring dataRoot,
+        jstring ospPath,
+        jstring setName,
+        jboolean useBig,
+        jobjectArray sliderNames,
+        jfloatArray bigValues,
+        jfloatArray smallValues) {
+    bs::BuildRequest request;
+    request.dataRoot = jstringToStd(env, dataRoot);
+    request.ospPath = jstringToStd(env, ospPath);
+    request.setName = jstringToStd(env, setName);
+    const jsize count = sliderNames ? env->GetArrayLength(sliderNames) : 0;
+    std::vector<std::string> names(count);
+    for (jsize i = 0; i < count; ++i) {
+        jstring js = static_cast<jstring>(env->GetObjectArrayElement(sliderNames, i));
+        names[i] = jstringToStd(env, js);
+        if (js) env->DeleteLocalRef(js);
+    }
+    auto readFloats = [&](jfloatArray arr, std::map<std::string, float>& dest) {
+        if (!arr) return;
+        jsize n = env->GetArrayLength(arr);
+        jfloat* data = env->GetFloatArrayElements(arr, nullptr);
+        if (!data) return;
+        for (jsize i = 0; i < n && i < count; ++i)
+            dest[names[i]] = data[i];
+        env->ReleaseFloatArrayElements(arr, data, JNI_ABORT);
+    };
+    readFloats(bigValues, request.bigValues);
+    readFloats(smallValues, request.smallValues);
+
+    std::vector<uint8_t> blob;
+    try {
+        blob = bs::previewMesh(request, useBig == JNI_TRUE);
+    } catch (const std::exception& e) {
+        LOGE("nativePreviewMesh exception: %s", e.what());
+        return nullptr;
+    } catch (...) {
+        LOGE("nativePreviewMesh unknown exception");
+        return nullptr;
+    }
+    jbyteArray out = env->NewByteArray(static_cast<jsize>(blob.size()));
+    if (out && !blob.empty())
+        env->SetByteArrayRegion(out, 0, static_cast<jsize>(blob.size()),
+                                reinterpret_cast<const jbyte*>(blob.data()));
+    return out;
+}

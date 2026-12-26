@@ -17,7 +17,13 @@ public final class NativeBridge {
     return ensureLoaded() ? nativeBuildOutfit(dataRoot, ospPath, setName, outputDir, genWeights, sliderNames, bigValues, smallValues)
         : "{\"ok\":false,\"error\":\"Native core not loaded\"}";
   }
+  public byte[] previewMesh(String dataRoot, String ospPath, String setName, boolean useBig,
+      String[] sliderNames, float[] bigValues, float[] smallValues) {
+    return ensureLoaded() ? nativePreviewMesh(dataRoot, ospPath, setName, useBig, sliderNames, bigValues, smallValues) : null;
+  }
   private static native String nativeCoreInfo();
+  private static native byte[] nativePreviewMesh(String dataRoot, String ospPath, String setName,
+      boolean useBig, String[] sliderNames, float[] bigValues, float[] smallValues);
   private static native String nativeParseSliderSet(String filePath, String setName);
   private static native String nativeInspectNif(String filePath);
   private static native String nativeBuildOutfit(String dataRoot, String ospPath, String setName, String outputDir,

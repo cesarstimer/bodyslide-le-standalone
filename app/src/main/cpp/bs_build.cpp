@@ -9,6 +9,7 @@
 #include <fstream>
 #include <set>
 #include <sstream>
+#include <cstring>
 
 #include "tinyxml2.h"
 #include "Geometry.hpp"
@@ -647,62 +648,187 @@ void applySlidersToNif(nifly::NifFile& nif,
 
 }  // namespace
 
-BuildResult buildOutfit(const BuildRequest& request) {
-    BuildResult result;
+namespace {
 
-    SliderSetInfo set = parseSliderSet(request.ospPath, request.setName);
-    if (!set.ok) {
-        result.error = set.error;
-        return result;
+struct PreparedSet {
+    bool ok = false;
+    std::string error;
+    SliderSetInfo set;
+    DiffMap diffs;
+    std::map<std::string, std::string> aliases;
+    nifly::NifFile nif;
+    std::vector<std::string> log;
+    int missingData = 0;
+};
+
+// Parses the set, loads every referenced morph diff and the input NIF.
+// Shared by buildOutfit and previewMesh so the preview shows exactly the
+// geometry a Build would write.
+PreparedSet prepareSet(const BuildRequest& request) {
+    PreparedSet prep;
+    prep.set = parseSliderSet(request.ospPath, request.setName);
+    if (!prep.set.ok) {
+        prep.error = prep.set.error;
+        return prep;
     }
-
+    SliderSetInfo& set = prep.set;
     const std::string dataRoot = request.dataRoot.empty() ? dirName(request.ospPath) : request.dataRoot;
 
-    // Map target -> shape (for non-local data folder resolution).
     std::map<std::string, const ShapeInfo*> shapeByTarget;
     for (const ShapeInfo& s : set.shapes)
         shapeByTarget.emplace(s.targetName, &s);
 
-    // Load all referenced diff data.
-    DiffMap diffs;
-    std::map<std::string, std::string> aliases;
     std::set<std::string> loadedPaths;
-    int missingData = 0;
-
     for (const SliderInfo& slider : set.sliders) {
         for (const SliderDataFile& df : slider.dataFiles) {
             ResolvedDataFile res = resolveDataFile(df, set, dataRoot, shapeByTarget);
             if (!res.ok) {
-                ++missingData;
-                result.log.push_back("Missing morph data: " + df.fileName + " (target " + df.targetName + ")");
+                ++prep.missingData;
+                prep.log.push_back("Missing morph data: " + df.fileName + " (target " + df.targetName + ")");
                 continue;
             }
-
             if (res.isBsd) {
                 std::string token = res.path + "#" + res.key;
-                if (loadedPaths.insert(token).second && !loadBsdFile(res.path, res.key, diffs))
-                    result.log.push_back("Failed to read BSD data: " + res.path);
+                if (loadedPaths.insert(token).second && !loadBsdFile(res.path, res.key, prep.diffs))
+                    prep.log.push_back("Failed to read BSD data: " + res.path);
             } else {
-                if (loadedPaths.insert(res.path).second && !loadOsdFile(res.path, diffs))
-                    result.log.push_back("Failed to read OSD data: " + res.path);
+                if (loadedPaths.insert(res.path).second && !loadOsdFile(res.path, prep.diffs))
+                    prep.log.push_back("Failed to read OSD data: " + res.path);
                 if (!res.alias.empty() && res.alias != res.key)
-                    aliases[res.alias] = res.key;
+                    prep.aliases[res.alias] = res.key;
             }
         }
     }
 
-    // Load the input NIF.
     const std::string inputPath = resolvePathCI(joinPath(joinPath(dataRoot, set.dataFolder), set.inputFile));
     if (inputPath.empty() || !fileExists(inputPath)) {
-        result.error = "Input NIF not found: " + joinPath(joinPath(dataRoot, set.dataFolder), set.inputFile);
-        return result;
+        prep.error = "Input NIF not found: " + joinPath(joinPath(dataRoot, set.dataFolder), set.inputFile);
+        return prep;
     }
+    if (prep.nif.Load(inputPath) != 0 || !prep.nif.IsValid()) {
+        prep.error = "Failed to load NIF: " + inputPath;
+        return prep;
+    }
+    prep.ok = true;
+    return prep;
+}
 
-    nifly::NifFile nifBig;
-    if (nifBig.Load(inputPath) != 0 || !nifBig.IsValid()) {
-        result.error = "Failed to load NIF: " + inputPath;
+void appendU16(std::vector<uint8_t>& out, uint16_t v) {
+    out.push_back(static_cast<uint8_t>(v & 0xFF));
+    out.push_back(static_cast<uint8_t>((v >> 8) & 0xFF));
+}
+void appendU32(std::vector<uint8_t>& out, uint32_t v) {
+    for (int i = 0; i < 4; ++i)
+        out.push_back(static_cast<uint8_t>((v >> (8 * i)) & 0xFF));
+}
+void appendF32(std::vector<uint8_t>& out, float v) {
+    uint32_t bits;
+    std::memcpy(&bits, &v, 4);
+    appendU32(out, bits);
+}
+std::vector<uint8_t> previewError(const std::string& msg) {
+    std::vector<uint8_t> out = {'B', 'S', 'P', 'E'};
+    const std::string m = msg.size() > 60000 ? msg.substr(0, 60000) : msg;
+    appendU16(out, static_cast<uint16_t>(m.size()));
+    out.insert(out.end(), m.begin(), m.end());
+    return out;
+}
+
+}  // namespace
+
+std::vector<uint8_t> previewMesh(const BuildRequest& request, bool useBig) {
+    PreparedSet prep = prepareSet(request);
+    if (!prep.ok)
+        return previewError(prep.error);
+
+    std::vector<std::string> log;
+    applySlidersToNif(prep.nif, prep.set, prep.diffs, prep.aliases,
+                      useBig ? request.bigValues : request.smallValues, useBig, log);
+
+    struct ShapeGeo {
+        std::string name;
+        std::vector<nifly::Vector3> verts;
+        std::vector<nifly::Vector3> normals;
+        std::vector<nifly::Triangle> tris;
+    };
+    std::vector<ShapeGeo> geos;
+    for (nifly::NiShape* shape : prep.nif.GetShapes()) {
+        if (!shape || (shape->flags & 1u))  // hidden (fully zapped)
+            continue;
+        ShapeGeo g;
+        g.name = shape->name.get();
+        if (!prep.nif.GetVertsForShape(shape, g.verts) || g.verts.empty())
+            continue;
+        shape->GetTriangles(g.tris);
+        if (g.tris.empty())
+            continue;
+        const std::vector<nifly::Vector3>* normals = prep.nif.GetNormalsForShape(shape);
+        if (normals && normals->size() == g.verts.size()) {
+            g.normals = *normals;
+        } else {
+            // Smooth normals from faces (shapes without stored normals).
+            g.normals.assign(g.verts.size(), nifly::Vector3(0, 0, 0));
+            for (const nifly::Triangle& t : g.tris) {
+                if (t.p1 >= g.verts.size() || t.p2 >= g.verts.size() || t.p3 >= g.verts.size())
+                    continue;
+                nifly::Vector3 fn = (g.verts[t.p2] - g.verts[t.p1]).cross(g.verts[t.p3] - g.verts[t.p1]);
+                g.normals[t.p1] += fn;
+                g.normals[t.p2] += fn;
+                g.normals[t.p3] += fn;
+            }
+            for (nifly::Vector3& n : g.normals) {
+                float len = n.length();
+                if (len > 1e-8f)
+                    n /= len;
+                else
+                    n = nifly::Vector3(0, 1, 0);
+            }
+        }
+        geos.push_back(std::move(g));
+    }
+    if (geos.empty())
+        return previewError("Nenhuma shape com geometria em " + prep.set.inputFile);
+
+    std::vector<uint8_t> out = {'B', 'S', 'P', 'V'};
+    appendU32(out, 1);
+    appendU32(out, static_cast<uint32_t>(geos.size()));
+    for (const ShapeGeo& g : geos) {
+        appendU16(out, static_cast<uint16_t>(std::min<size_t>(g.name.size(), 65535)));
+        out.insert(out.end(), g.name.begin(), g.name.begin() + std::min<size_t>(g.name.size(), 65535));
+        appendU32(out, static_cast<uint32_t>(g.verts.size()));
+        appendU32(out, static_cast<uint32_t>(g.tris.size()));
+        for (const nifly::Vector3& v : g.verts) {
+            appendF32(out, v.x);
+            appendF32(out, v.y);
+            appendF32(out, v.z);
+        }
+        for (const nifly::Vector3& n : g.normals) {
+            appendF32(out, n.x);
+            appendF32(out, n.y);
+            appendF32(out, n.z);
+        }
+        for (const nifly::Triangle& t : g.tris) {
+            appendU16(out, t.p1);
+            appendU16(out, t.p2);
+            appendU16(out, t.p3);
+        }
+    }
+    return out;
+}
+
+BuildResult buildOutfit(const BuildRequest& request) {
+    BuildResult result;
+    PreparedSet prep = prepareSet(request);
+    if (!prep.ok) {
+        result.error = prep.error;
         return result;
     }
+    SliderSetInfo& set = prep.set;
+    DiffMap& diffs = prep.diffs;
+    std::map<std::string, std::string>& aliases = prep.aliases;
+    nifly::NifFile& nifBig = prep.nif;
+    result.log = prep.log;
+    const int missingData = prep.missingData;
 
     const bool genWeights = request.genWeights && set.genWeights;
 
