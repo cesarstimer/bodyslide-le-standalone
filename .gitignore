@@ -1,0 +1,20 @@
+# Build output
+build/
+*.apk
+*.aab
+*.dex
+classes/
+compiled.zip
+unsigned.apk
+aligned.apk
+
+# Signing — never commit
+*.keystore
+*.jks
+keystore.properties
+local.properties
+
+# IDE / OS
+.idea/
+*.iml
+.DS_Store
