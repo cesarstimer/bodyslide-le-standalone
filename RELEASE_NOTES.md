@@ -40,3 +40,8 @@ source, update this hash to match the published file.
 
 Candidate until tested on device: first launch permission flow, folder scan
 and an outfit build should be confirmed before calling the release final.
+
+
+## v2.1 — PT/EN language toggle
+
+Tap **EN** (top, next to the title) to switch the whole UI to English; tap **PT** to switch back. The choice is remembered. APK: `bodyslide-le-standalone-v3.apk`, versionCode 3 / 2.1-language, SHA-256 `c0628872c5f642f97a0365ac1d8f923f242a9ab1f5de7140f1522431d42948f2`. Installs over v2.0 (same signature).

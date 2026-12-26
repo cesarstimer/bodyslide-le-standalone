@@ -38,7 +38,10 @@ public class BodySlideActivity extends Activity {
   private LinearLayout sliderBox;
   private TextView logView, statusView, warnView;
   private CheckBox bigMode, genWeights;
-  private Button buildBtn, batchBtn, scanBtn;
+  private Button buildBtn, batchBtn, scanBtn, langBtn, pickBtn, permBtn, frontBtn, sideBtn, resetBtn, savePresetBtn;
+  private TextView subView, rootLabel, logLabel, previewTitle, previewHint;
+  private boolean en=false;
+  private String t(String pt,String enStr){ return en?enStr:pt; }
   private PreviewView previewView;
   private TextView previewStatus;
   private final ExecutorService previewExec=Executors.newSingleThreadExecutor();
@@ -54,6 +57,7 @@ public class BodySlideActivity extends Activity {
 
   @Override protected void onCreate(Bundle b){
     super.onCreate(b);
+    en=getSharedPreferences("bodyslide",MODE_PRIVATE).getBoolean("en",false);
     LinearLayout panes=new LinearLayout(this); panes.setOrientation(LinearLayout.HORIZONTAL);
     panes.setBackgroundColor(Color.rgb(18,20,24));
     ScrollView scroll=new ScrollView(this);
@@ -62,51 +66,58 @@ public class BodySlideActivity extends Activity {
     panes.addView(scroll,new LinearLayout.LayoutParams(0,LinearLayout.LayoutParams.MATCH_PARENT,1.15f));
     LinearLayout previewPane=new LinearLayout(this); previewPane.setOrientation(LinearLayout.VERTICAL);
     previewPane.setPadding(12,20,24,24);
-    TextView previewTitle=label("Preview"); previewPane.addView(previewTitle);
+    previewTitle=label("Preview"); previewPane.addView(previewTitle);
     previewView=new PreviewView(this);
     previewPane.addView(previewView,new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT,0,1f));
-    previewStatus=text("Escolha um outfit para ver o preview.",13);
+    previewStatus=text(t("Escolha um outfit para ver o preview.","Choose an outfit to see the preview."),13);
     previewStatus.setTextColor(Color.rgb(180,220,255)); previewPane.addView(previewStatus);
     LinearLayout previewBtns=row();
-    Button frontBtn=button("Frente"), sideBtn=button("Lado"), resetBtn=button("Reset");
+    frontBtn=button("Frente"); sideBtn=button("Lado"); resetBtn=button("Reset");
     previewBtns.addView(frontBtn,weight()); previewBtns.addView(sideBtn,weight()); previewBtns.addView(resetBtn,weight());
     previewPane.addView(previewBtns);
-    TextView previewHint=text("Arraste pra girar • pinça pra zoom • atualiza ao mexer nos sliders",12);
+    previewHint=text("",12);
     previewHint.setTextColor(Color.GRAY); previewPane.addView(previewHint);
     panes.addView(previewPane,new LinearLayout.LayoutParams(0,LinearLayout.LayoutParams.MATCH_PARENT,1f));
     frontBtn.setOnClickListener(v->previewView.resetView());
     sideBtn.setOnClickListener(v->previewView.sideView());
     resetBtn.setOnClickListener(v->previewView.resetView());
-    TextView title=text("BodySlide LE",26); title.setTextColor(Color.WHITE); root.addView(title);
-    TextView sub=text("APK separado • motor BodyTool • usa a cópia selecionada do jogo • backup antes de gravar",14);
-    sub.setTextColor(Color.LTGRAY); root.addView(sub);
-    root.addView(label("Pasta do jogo (contém Data/)"));
+    LinearLayout titleRow=row();
+    TextView title=text("BodySlide LE",26); title.setTextColor(Color.WHITE);
+    titleRow.addView(title,weight());
+    langBtn=button("EN"); titleRow.addView(langBtn);
+    root.addView(titleRow);
+    langBtn.setOnClickListener(v->{ en=!en;
+      getSharedPreferences("bodyslide",MODE_PRIVATE).edit().putBoolean("en",en).apply();
+      applyLanguage(); });
+    subView=text("",14);
+    subView.setTextColor(Color.LTGRAY); root.addView(subView);
+    rootLabel=label(""); root.addView(rootLabel);
     rootEdit=new EditText(this); rootEdit.setTextColor(Color.WHITE); rootEdit.setHintTextColor(Color.GRAY);
     rootEdit.setText(readGameRoot()); root.addView(rootEdit);
-    LinearLayout row1=row(); scanBtn=button("Escanear"); Button perm=button("Permissão arquivos"); Button pick=button("Escolher pasta");
-    row1.addView(scanBtn,weight()); row1.addView(pick,weight()); row1.addView(perm,weight()); root.addView(row1);
+    LinearLayout row1=row(); scanBtn=button("Escanear"); permBtn=button("Permissão arquivos"); pickBtn=button("Escolher pasta");
+    row1.addView(scanBtn,weight()); row1.addView(pickBtn,weight()); row1.addView(permBtn,weight()); root.addView(row1);
     warnView=text("",13); warnView.setTextColor(Color.rgb(255,190,90)); root.addView(warnView); updateWarn();
     statusView=text("",14); statusView.setTextColor(Color.rgb(180,220,255)); root.addView(statusView);
     root.addView(label("Outfit / SliderSet"));
     outfitSpinner=new Spinner(this); root.addView(outfitSpinner);
     root.addView(label("Preset"));
     presetSpinner=new Spinner(this); root.addView(presetSpinner);
-    LinearLayout row2=row(); bigMode=new CheckBox(this); bigMode.setText("Editar BIG (desmarcado = SMALL)");
+    LinearLayout row2=row(); bigMode=new CheckBox(this); bigMode.setText("");
     bigMode.setTextColor(Color.WHITE); bigMode.setChecked(true);
-    genWeights=new CheckBox(this); genWeights.setText("Gerar _0 e _1"); genWeights.setTextColor(Color.WHITE); genWeights.setChecked(true);
+    genWeights=new CheckBox(this); genWeights.setText(""); genWeights.setTextColor(Color.WHITE); genWeights.setChecked(true);
     row2.addView(bigMode,weight()); row2.addView(genWeights,weight()); root.addView(row2);
     sliderBox=new LinearLayout(this); sliderBox.setOrientation(LinearLayout.VERTICAL); root.addView(sliderBox);
     LinearLayout row3=row(); buildBtn=button("Build"); batchBtn=button("Batch Build");
-    Button savePresetBtn=button("Salvar preset");
+    savePresetBtn=button("Salvar preset");
     row3.addView(buildBtn,weight()); row3.addView(batchBtn,weight()); row3.addView(savePresetBtn,weight()); root.addView(row3);
     savePresetBtn.setOnClickListener(v->savePreset());
-    root.addView(label("Log"));
+    logLabel=label("Log"); root.addView(logLabel);
     logView=text("",13); logView.setTextColor(Color.rgb(210,255,210)); logView.setTextIsSelectable(true); root.addView(logView);
     setContentView(panes);
 
     scanBtn.setOnClickListener(v->scan());
-    pick.setOnClickListener(v->{ try{ startActivityForResult(new Intent(Intent.ACTION_OPEN_DOCUMENT_TREE),77); }catch(Exception e){ log("Seletor indisponível: "+e.getMessage()); } });
-    perm.setOnClickListener(v->requestStorage());
+    pickBtn.setOnClickListener(v->{ try{ startActivityForResult(new Intent(Intent.ACTION_OPEN_DOCUMENT_TREE),77); }catch(Exception e){ log(t("Seletor indisponível: ","Picker unavailable: ")+e.getMessage()); } });
+    permBtn.setOnClickListener(v->requestStorage());
     outfitSpinner.setOnItemSelectedListener(new AdapterView.OnItemSelectedListener(){
       public void onItemSelected(AdapterView<?> p,View v,int pos,long id){ if(pos>=0&&pos<sets.size()) loadSet(sets.get(pos),true); }
       public void onNothingSelected(AdapterView<?> p){}
@@ -118,8 +129,9 @@ public class BodySlideActivity extends Activity {
     bigMode.setOnCheckedChangeListener((v,c)->{ renderSliders(); schedulePreview(150); });
     buildBtn.setOnClickListener(v->confirmBuild(false));
     batchBtn.setOnClickListener(v->confirmBuild(true));
+    applyLanguage();
     log("Core: "+NativeBridge.INSTANCE.coreInfo());
-    if(!hasStorage()) log("Sem acesso total a arquivos. Toque em Permissão arquivos.");
+    if(!hasStorage()) log(t("Sem acesso total a arquivos. Toque em Permissão arquivos.","No all-files access. Tap File permission."));
     scan();
   }
   @Override protected void onActivityResult(int req,int res,Intent data){
@@ -130,15 +142,31 @@ public class BodySlideActivity extends Activity {
         String path=null;
         if(id!=null&&id.startsWith("primary:")) path="/storage/emulated/0/"+id.substring(8);
         else if(id!=null&&id.contains(":")) path="/storage/"+id.replaceFirst(":","/");
-        if(path!=null){ rootEdit.setText(path); updateWarn(); log("Pasta escolhida: "+path); scan(); }
-        else log("Não consegui converter a pasta escolhida: "+id);
-      }catch(Exception e){ log("Erro no seletor: "+e.getMessage()); }
+        if(path!=null){ rootEdit.setText(path); updateWarn(); log(t("Pasta escolhida: ","Folder chosen: ")+path); scan(); }
+        else log(t("Não consegui converter a pasta escolhida: ","Could not convert the chosen folder: ")+id);
+      }catch(Exception e){ log(t("Erro no seletor: ","Picker error: ")+e.getMessage()); }
     }
   }
   private void updateWarn(){
     String r=rootEdit.getText().toString().toLowerCase(Locale.US);
     boolean copy=r.contains("teste")||r.contains("copia")||r.contains("cópia")||r.contains("copy")||r.contains("backup")||r.contains("skyrecom");
-    warnView.setText(copy?"":"⚠ Esta parece a pasta principal do jogo. Para o primeiro teste, use uma cópia (ex.: Skyrim-SkyRecom-Teste). O Build grava meshes em Data/ (com backup).");
+    warnView.setText(copy?"":t("⚠ Esta parece a pasta principal do jogo. Para o primeiro teste, use uma cópia (ex.: Skyrim-SkyRecom-Teste). O Build grava meshes em Data/ (com backup).","⚠ This looks like the main game folder. For the first test, use a copy (e.g. Skyrim-SkyRecom-Teste). Build writes meshes into Data/ (with backup)."));
+  }
+  private void applyLanguage(){
+    langBtn.setText(en?"PT":"EN");
+    frontBtn.setText(t("Frente","Front")); sideBtn.setText(t("Lado","Side")); resetBtn.setText("Reset");
+    previewHint.setText(t("Arraste pra girar • pinça pra zoom • atualiza ao mexer nos sliders",
+        "Drag to rotate • pinch to zoom • updates as you move the sliders"));
+    subView.setText(t("APK separado • motor BodyTool • usa a cópia selecionada do jogo • backup antes de gravar",
+        "Standalone APK • BodyTool engine • uses the selected game copy • backup before writing"));
+    rootLabel.setText(t("Pasta do jogo (contém Data/)","Game folder (contains Data/)"));
+    scanBtn.setText(t("Escanear","Scan"));
+    pickBtn.setText(t("Escolher pasta","Choose folder"));
+    permBtn.setText(t("Permissão arquivos","File permission"));
+    bigMode.setText(t("Editar BIG (desmarcado = SMALL)","Edit BIG (unchecked = SMALL)"));
+    genWeights.setText(t("Gerar _0 e _1","Build _0 and _1"));
+    savePresetBtn.setText(t("Salvar preset","Save preset"));
+    updateWarn();
   }
   @Override protected void onDestroy(){ exec.shutdownNow(); previewExec.shutdownNow(); super.onDestroy(); }
   @Override protected void onPause(){ super.onPause(); if(previewView!=null) previewView.onPause(); }
@@ -157,7 +185,7 @@ public class BodySlideActivity extends Activity {
     if(Build.VERSION.SDK_INT>=30 && !Environment.isExternalStorageManager()){
       try{ startActivity(new Intent(Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION,Uri.parse("package:"+getPackageName()))); }
       catch(Exception e){ startActivity(new Intent(Settings.ACTION_MANAGE_ALL_FILES_ACCESS_PERMISSION)); }
-    } else Toast.makeText(this,"Acesso já concedido",Toast.LENGTH_SHORT).show();
+    } else Toast.makeText(this,t("Acesso já concedido","Access already granted"),Toast.LENGTH_SHORT).show();
   }
   private String readGameRoot(){
     try{
@@ -189,7 +217,7 @@ public class BodySlideActivity extends Activity {
   }
 
   private void scan(){
-    if(busy) return; busy=true; status("Escaneando..."); updateWarn();
+    if(busy) return; busy=true; status(t("Escaneando...","Scanning...")); updateWarn();
     final String rootPath=rootEdit.getText().toString().trim();
     exec.execute(()->{
       try{
@@ -197,11 +225,11 @@ public class BodySlideActivity extends Activity {
         List<SetEntry> foundSets=new ArrayList<>(); List<Preset> foundPresets=new ArrayList<>();
         foundPresets.add(cesarPreset());
         log("Scan: raiz="+rootPath);
-        log("Scan: projeto="+proj.getAbsolutePath()+" existe="+proj.isDirectory()+" acesso total="+hasStorage());
-        if(!proj.isDirectory()) throw new IOException("Não achei "+proj.getAbsolutePath());
+        log("Scan: "+t("projeto=","project=")+proj.getAbsolutePath()+" "+t("existe=","exists=")+proj.isDirectory()+" "+t("acesso total=","all-files access=")+hasStorage());
+        if(!proj.isDirectory()) throw new IOException(t("Não achei ","Not found: ")+proj.getAbsolutePath());
         File setsDir=childCI(proj,"SliderSets"), presetsDir=childCI(proj,"SliderPresets");
-        log("Scan: SliderSets="+setsDir.getAbsolutePath()+" existe="+setsDir.isDirectory());
-        log("Scan: SliderPresets="+presetsDir.getAbsolutePath()+" existe="+presetsDir.isDirectory());
+        log("Scan: SliderSets="+setsDir.getAbsolutePath()+" "+t("existe=","exists=")+setsDir.isDirectory());
+        log("Scan: SliderPresets="+presetsDir.getAbsolutePath()+" "+t("existe=","exists=")+presetsDir.isDirectory());
         // LE antigo guarda SliderSets em .xml (ex.: CalienteBody.xml); SE/novo usa .osp. Aceitar os dois.
         List<File> setFiles=new ArrayList<>(), xml=new ArrayList<>();
         collect(setsDir,new String[]{".osp",".xml"},setFiles);
@@ -209,15 +237,15 @@ public class BodySlideActivity extends Activity {
         int osp=0,xmlSets=0; StringBuilder sample=new StringBuilder();
         for(File f:setFiles){ if(f.getName().toLowerCase(Locale.US).endsWith(".osp")) osp++; else xmlSets++;
           if(sample.length()<300) sample.append(f.getName()).append("; "); }
-        log("Scan: arquivos SliderSets="+setFiles.size()+" (.osp="+osp+", .xml="+xmlSets+") presetsXml="+xml.size());
-        if(sample.length()>0) log("Scan: exemplos: "+sample);
+        log("Scan: "+t("arquivos SliderSets=","SliderSets files=")+setFiles.size()+" (.osp="+osp+", .xml="+xmlSets+") presetsXml="+xml.size());
+        if(sample.length()>0) log("Scan: "+t("exemplos: ","examples: ")+sample);
         if(setFiles.isEmpty()){
           File[] kids=proj.listFiles(); StringBuilder sb=new StringBuilder();
           if(kids!=null) for(File k:kids) sb.append(k.getName()).append(k.isDirectory()?"/":"").append("; ");
-          log("Scan: conteúdo de BodySlide/: "+sb);
+          log("Scan: "+t("conteúdo de BodySlide/: ","BodySlide/ contents: ")+sb);
           File[] sk=setsDir.listFiles(); StringBuilder sb2=new StringBuilder();
           if(sk!=null) for(File k:sk) sb2.append(k.getName()).append(k.isDirectory()?"/":"").append("; ");
-          log("Scan: conteúdo de SliderSets/: "+(sk==null?"(sem acesso/inexistente)":sb2.toString()));
+          log("Scan: "+t("conteúdo de SliderSets/: ","SliderSets/ contents: ")+(sk==null?t("(sem acesso/inexistente)","(no access/missing)"):sb2.toString()));
         }
         for(File f:setFiles) parseSets(f,foundSets);
         for(File f:xml) parsePresets(f,foundPresets);
@@ -232,14 +260,14 @@ public class BodySlideActivity extends Activity {
           sets.clear(); sets.addAll(fs2); presets.clear(); presets.addAll(fp2);
           outfitSpinner.setAdapter(new ArrayAdapter<>(this,android.R.layout.simple_spinner_dropdown_item,sets));
           presetSpinner.setAdapter(new ArrayAdapter<>(this,android.R.layout.simple_spinner_dropdown_item,presets));
-          status(sets.size()+" outfits • "+presets.size()+" presets • "+nFiles+" arquivos de SliderSet • "+proj.getAbsolutePath());
-          log("Scan OK: "+sets.size()+" outfits, "+presets.size()+" presets, "+nFiles+" arquivos.");
-          if(sets.isEmpty()) log("Nenhum outfit: confira se SliderSets tem .xml/.osp (veja o diagnóstico acima) e se a pasta é a cópia certa.");
+          status(sets.size()+" outfits • "+presets.size()+" presets • "+nFiles+t(" arquivos de SliderSet • "," SliderSet files • ")+proj.getAbsolutePath());
+          log("Scan OK: "+sets.size()+" outfits, "+presets.size()+" presets, "+nFiles+t(" arquivos."," files."));
+          if(sets.isEmpty()) log(t("Nenhum outfit: confira se SliderSets tem .xml/.osp (veja o diagnóstico acima) e se a pasta é a cópia certa.","No outfits: check that SliderSets has .xml/.osp files (see diagnostics above) and that the folder is the right copy."));
           int idx=0; for(int i=0;i<sets.size();i++) if(sets.get(i).name.equalsIgnoreCase("CBBE Body")) idx=i;
           if(!sets.isEmpty()) outfitSpinner.setSelection(idx);
           busy=false;
         });
-      }catch(Exception e){ runOnUiThread(()->{ busy=false; status("Erro no scan"); log("ERRO scan: "+e.getMessage()); }); }
+      }catch(Exception e){ runOnUiThread(()->{ busy=false; status(t("Erro no scan","Scan error")); log(t("ERRO scan: ","SCAN ERROR: ")+e.getMessage()); }); }
     });
   }
   private Preset cesarPreset(){
@@ -273,16 +301,16 @@ public class BodySlideActivity extends Activity {
           }
         }
       }
-    }catch(Exception ex){ log("Aviso SliderSet "+f.getName()+": "+ex.getMessage()+" (tentando leitura tolerante)"); }
+    }catch(Exception ex){ log(t("Aviso SliderSet ","SliderSet warning ")+f.getName()+": "+ex.getMessage()+t(" (tentando leitura tolerante)"," (trying tolerant read)")); }
     if(out.size()==before){
       // Fallback tolerante: encoding/atributos fora do padrão
       try{
         String txt=new String(readAll(f),StandardCharsets.ISO_8859_1);
         Matcher m=Pattern.compile("<SliderSet(?:AddOn)?\\b[^>]*?\\bname\\s*=\\s*\"([^\"]+)\"",Pattern.CASE_INSENSITIVE).matcher(txt);
         while(m.find()){ String n=m.group(1).trim(); if(!n.isEmpty()){ SetEntry s=new SetEntry(); s.name=n; s.file=f; out.add(s); } }
-      }catch(Exception ex){ log("Aviso SliderSet (fallback) "+f.getName()+": "+ex.getMessage()); }
+      }catch(Exception ex){ log(t("Aviso SliderSet (fallback) ","SliderSet warning (fallback) ")+f.getName()+": "+ex.getMessage()); }
     }
-    if(out.size()==before) log("Aviso: nenhum SliderSet em "+f.getName());
+    if(out.size()==before) log(t("Aviso: nenhum SliderSet em ","Warning: no SliderSet in ")+f.getName());
   }
   private void parsePresets(File f,List<Preset> out){
     try(InputStream in=new FileInputStream(f)){
@@ -299,7 +327,7 @@ public class BodySlideActivity extends Activity {
           if(cur.name!=null&&!cur.name.trim().isEmpty()) out.add(cur); cur=null;
         }
       }
-    }catch(Exception ex){ log("Aviso preset "+f.getName()+": "+ex.getMessage()); }
+    }catch(Exception ex){ log(t("Aviso preset ","Preset warning ")+f.getName()+": "+ex.getMessage()); }
   }
   private void loadSet(SetEntry s,boolean autoPreset){
     exec.execute(()->{
@@ -321,12 +349,12 @@ public class BodySlideActivity extends Activity {
           }
           renderSliders(); schedulePreview(150);
         });
-      }catch(Exception e){ log("ERRO sliders "+s.name+": "+e.getMessage()); }
+      }catch(Exception e){ log(t("ERRO sliders ","ERROR sliders ")+s.name+": "+e.getMessage()); }
     });
   }
   private void applyPreset(Preset p){
     for(SliderDef d:defs){ float[] v=p.values.get(d.name); values.put(d.name,v==null?new float[]{d.defBig,d.defSmall}:new float[]{v[0],v[1]}); }
-    log("Preset aplicado: "+p.name); renderSliders(); schedulePreview(150);
+    log(t("Preset aplicado: ","Preset applied: ")+p.name); renderSliders(); schedulePreview(150);
   }
   private void renderSliders(){
     sliderBox.removeAllViews(); final int idx=bigMode.isChecked()?0:1;
@@ -342,7 +370,7 @@ public class BodySlideActivity extends Activity {
       });
       sliderBox.addView(sb);
     }
-    if(defs.isEmpty()) sliderBox.addView(label("Nenhum slider carregado. Escaneie e escolha um outfit."));
+    if(defs.isEmpty()) sliderBox.addView(label(t("Nenhum slider carregado. Escaneie e escolha um outfit.","No sliders loaded. Scan and choose an outfit.")));
   }
   private File shapeDataDir(){ return childCI(projectDir(),"ShapeData"); }
   private SetMeta readMeta(SetEntry s){
@@ -373,7 +401,7 @@ public class BodySlideActivity extends Activity {
           depth--;
         }
       }
-    }catch(Exception ex){ log("Aviso meta "+s.name+": "+ex.getMessage()); }
+    }catch(Exception ex){ log(t("Aviso meta ","Meta warning ")+s.name+": "+ex.getMessage()); }
     if(meta.source==null||meta.outputPath==null){
       try{
         String txt=new String(readAll(s.file),StandardCharsets.ISO_8859_1);
@@ -407,18 +435,18 @@ public class BodySlideActivity extends Activity {
     ResolvedInput r=new ResolvedInput(); r.meta=readMeta(s);
     File shape=shapeDataDir();
     String source=normRel(r.meta.source);
-    log("Build "+s.name+": SourceFile="+(source.isEmpty()?"(não lido)":source)
-      +" OutputPath="+(r.meta.outputPath==null?"(não lido)":r.meta.outputPath)
-      +" OutputFile="+(r.meta.outputFile==null?"(não lido)":r.meta.outputFile));
+    log("Build "+s.name+": SourceFile="+(source.isEmpty()?t("(não lido)","(not read)"):source)
+      +" OutputPath="+(r.meta.outputPath==null?t("(não lido)","(not read)"):r.meta.outputPath)
+      +" OutputFile="+(r.meta.outputFile==null?t("(não lido)","(not read)"):r.meta.outputFile));
     if(source.isEmpty()){
       r.base=shape; r.input=shape; r.exact=false;
-      log("Build "+s.name+": base nativa (padrão BodyTool/ShapeData)="+shape.getAbsolutePath()+" existe="+shape.isDirectory());
+      log("Build "+s.name+t(": base nativa (padrão BodyTool/ShapeData)=",": native base (BodyTool/ShapeData default)=")+shape.getAbsolutePath()+t(" existe="," exists=")+shape.isDirectory());
       return r;
     }
     if(source.startsWith("/")){
       File direct=new File(source);
       if(direct.isFile()){ r.base=new File("/"); r.input=direct; r.exact=true;
-        log("Build "+s.name+": entrada resolvida="+direct.getAbsolutePath()+" base=/"); return r; }
+        log("Build "+s.name+t(": entrada resolvida=",": resolved input=")+direct.getAbsolutePath()+" base=/"); return r; }
     }
     List<File> bases=new ArrayList<>();
     bases.add(shape); bases.add(projectDir()); bases.add(dataDir()); bases.add(gameRoot());
@@ -429,7 +457,7 @@ public class BodySlideActivity extends Activity {
       if(base==null||!seen.add(base.getAbsolutePath().toLowerCase(Locale.US)))continue;
       File exact=new File(base,source);
       if(exact.isFile()){ r.base=base; r.input=exact; r.exact=true;
-        log("Build "+s.name+": entrada resolvida="+exact.getAbsolutePath()+" base nativa="+base.getAbsolutePath()); return r; }
+        log("Build "+s.name+t(": entrada resolvida=",": resolved input=")+exact.getAbsolutePath()+" base nativa="+base.getAbsolutePath()); return r; }
     }
     for(File base:bases){
       if(base==null)continue;
@@ -448,15 +476,15 @@ public class BodySlideActivity extends Activity {
             copy(f,new File(dstDir,f.getName()));
         }
         r.base=mirror; r.input=mirrored; r.exact=false;
-        log("Build "+s.name+": entrada resolvida (case-insensitive)="+ci.getAbsolutePath()
-          +" espelho="+mirrored.getAbsolutePath()+" base nativa="+mirror.getAbsolutePath());
+        log("Build "+s.name+t(": entrada resolvida (case-insensitive)=",": resolved input (case-insensitive)=")+ci.getAbsolutePath()
+          +t(" espelho="," mirror=")+mirrored.getAbsolutePath()+t(" base nativa="," native base=")+mirror.getAbsolutePath());
         return r;
       }
     }
     r.base=shape; r.input=new File(shape,source); r.exact=false;
     StringBuilder tried=new StringBuilder();
     for(File base:bases)if(base!=null)tried.append(new File(base,source).getAbsolutePath()).append("; ");
-    log("Build "+s.name+": entrada NÃO encontrada. Esperada="+r.input.getAbsolutePath()+" tentativas="+tried);
+    log("Build "+s.name+t(": entrada NÃO encontrada. Esperada=",": input NOT found. Expected=")+r.input.getAbsolutePath()+t(" tentativas="," tried=")+tried);
     return r;
   }
   private void schedulePreview(long delayMs){
@@ -473,7 +501,7 @@ public class BodySlideActivity extends Activity {
     for(SliderDef d:defs){ float[] v=values.get(d.name);
       snap.put(d.name,v==null?new float[]{d.defBig,d.defSmall}:v.clone()); }
     final int gen=++previewGen;
-    previewStatus.setText("Preview: gerando "+s.name+"...");
+    previewStatus.setText(t("Preview: gerando ","Preview: building ")+s.name+"...");
     previewExec.execute(()->{
       try{
         File staging=new File(getCacheDir(),"preview-staging");
@@ -488,26 +516,26 @@ public class BodySlideActivity extends Activity {
         PreviewView.Parsed parsed=PreviewView.parse(blob);
         runOnUiThread(()->{
           if(gen!=previewGen) return;
-          if(parsed.error!=null){ previewStatus.setText("Preview indisponível: "+parsed.error); return; }
+          if(parsed.error!=null){ previewStatus.setText(t("Preview indisponível: ","Preview unavailable: ")+parsed.error); return; }
           previewView.setMesh(parsed);
           previewStatus.setText("Preview "+s.name+" ("+(useBig?"BIG":"SMALL")+"): "
-              +parsed.shapes.size()+" shapes • "+parsed.tris+" triângulos • sem textura");
+              +parsed.shapes.size()+" shapes • "+parsed.tris+t(" triângulos • sem textura"," triangles • no texture"));
         });
       }catch(Exception e){
-        runOnUiThread(()->{ if(gen==previewGen) previewStatus.setText("Preview indisponível: "+e.getMessage()); });
+        runOnUiThread(()->{ if(gen==previewGen) previewStatus.setText(t("Preview indisponível: ","Preview unavailable: ")+e.getMessage()); });
       }
     });
   }
   private void savePreset(){
     int pos=outfitSpinner.getSelectedItemPosition();
-    if(pos<0||pos>=sets.size()||defs.isEmpty()){ Toast.makeText(this,"Escaneie e escolha um outfit",Toast.LENGTH_SHORT).show(); return; }
+    if(pos<0||pos>=sets.size()||defs.isEmpty()){ Toast.makeText(this,t("Escaneie e escolha um outfit","Scan and choose an outfit"),Toast.LENGTH_SHORT).show(); return; }
     final SetEntry s=sets.get(pos);
-    final EditText input=new EditText(this); input.setHint("Nome do preset (ex.: Meu Corpo 1)");
-    new AlertDialog.Builder(this).setTitle("Salvar preset").setView(input)
-      .setNegativeButton("Cancelar",null)
-      .setPositiveButton("Salvar",(d,w)->{
+    final EditText input=new EditText(this); input.setHint(t("Nome do preset (ex.: Meu Corpo 1)","Preset name (e.g. My Body 1)"));
+    new AlertDialog.Builder(this).setTitle(t("Salvar preset","Save preset")).setView(input)
+      .setNegativeButton(t("Cancelar","Cancel"),null)
+      .setPositiveButton(t("Salvar","Save"),(d,w)->{
         String name=input.getText().toString().trim();
-        if(name.isEmpty()){ Toast.makeText(this,"Dê um nome ao preset",Toast.LENGTH_SHORT).show(); return; }
+        if(name.isEmpty()){ Toast.makeText(this,t("Dê um nome ao preset","Give the preset a name"),Toast.LENGTH_SHORT).show(); return; }
         exec.execute(()->{
           try{
             File dir=childCI(projectDir(),"SliderPresets"); dir.mkdirs();
@@ -532,25 +560,25 @@ public class BodySlideActivity extends Activity {
               presets.add(p);
               presetSpinner.setAdapter(new ArrayAdapter<>(this,android.R.layout.simple_spinner_dropdown_item,presets));
               presetSpinner.setSelection(presets.size()-1);
-              log("Preset salvo: "+out.getAbsolutePath());
-              Toast.makeText(this,"Preset salvo: "+name,Toast.LENGTH_SHORT).show();
+              log(t("Preset salvo: ","Preset saved: ")+out.getAbsolutePath());
+              Toast.makeText(this,t("Preset salvo: ","Preset saved: ")+name,Toast.LENGTH_SHORT).show();
             });
-          }catch(Exception e){ log("ERRO salvar preset: "+e.getMessage()); }
+          }catch(Exception e){ log(t("ERRO salvar preset: ","ERROR saving preset: ")+e.getMessage()); }
         });
       }).show();
   }
   private static String escXml(String s){ return s.replace("&","&amp;").replace("<","&lt;").replace(">","&gt;").replace("\"","&quot;"); }
   private static String trimNum(float v){ return v==Math.round(v)?String.valueOf(Math.round(v)):String.valueOf(v); }
   private void confirmBuild(boolean batch){
-    if(busy){ Toast.makeText(this,"Aguarde",Toast.LENGTH_SHORT).show(); return; }
-    if(sets.isEmpty()){ Toast.makeText(this,"Escaneie primeiro",Toast.LENGTH_SHORT).show(); return; }
-    String msg=batch?("Batch Build em "+sets.size()+" outfits?\nBackup dos meshes atuais será criado antes de gravar em Data/.")
-      :("Build do outfit selecionado?\nBackup dos meshes atuais será criado antes de gravar em Data/.");
+    if(busy){ Toast.makeText(this,t("Aguarde","Please wait"),Toast.LENGTH_SHORT).show(); return; }
+    if(sets.isEmpty()){ Toast.makeText(this,t("Escaneie primeiro","Scan first"),Toast.LENGTH_SHORT).show(); return; }
+    String msg=batch?(t("Batch Build em ","Batch Build on ")+sets.size()+t(" outfits?\nBackup dos meshes atuais será criado antes de gravar em Data/."," outfits?\nCurrent meshes will be backed up before writing into Data/."))
+      :(t("Build do outfit selecionado?\nBackup dos meshes atuais será criado antes de gravar em Data/.","Build the selected outfit?\nCurrent meshes will be backed up before writing into Data/."));
     new AlertDialog.Builder(this).setTitle("BodySlide LE").setMessage(msg)
-      .setNegativeButton("Cancelar",null).setPositiveButton("Build",(d,w)->doBuild(batch)).show();
+      .setNegativeButton(t("Cancelar","Cancel"),null).setPositiveButton("Build",(d,w)->doBuild(batch)).show();
   }
   private void doBuild(boolean batch){
-    busy=true; buildBtn.setEnabled(false); batchBtn.setEnabled(false); status("Buildando...");
+    busy=true; buildBtn.setEnabled(false); batchBtn.setEnabled(false); status(t("Buildando...","Building..."));
     final List<SetEntry> todo=new ArrayList<>();
     if(batch) todo.addAll(sets); else todo.add(sets.get(outfitSpinner.getSelectedItemPosition()));
     final Map<String,float[]> snap=new LinkedHashMap<>(); for(Map.Entry<String,float[]> e:values.entrySet()) snap.put(e.getKey(),e.getValue().clone());
@@ -576,13 +604,13 @@ public class BodySlideActivity extends Activity {
             String outRel=normRel(resolved.meta.outputPath);
             String outFile=normRel(resolved.meta.outputFile);
             if(!outRel.isEmpty()||!outFile.isEmpty())
-              log("Build "+s.name+": saída esperada="+new File(data,outRel+(outFile.isEmpty()?"":"/"+outFile)).getAbsolutePath()
+              log("Build "+s.name+t(": saída esperada=",": expected output=")+new File(data,outRel+(outFile.isEmpty()?"":"/"+outFile)).getAbsolutePath()
                 +" staging="+out.getAbsolutePath());
             // BodyTool passa ShapeData/ como dataRoot; Data/ fazia o núcleo procurar
             // Data/CalienteBody/CalienteBody.nif em vez de .../BodySlide/ShapeData/CalienteBody/...
             String res=NativeBridge.INSTANCE.buildOutfit(resolved.base.getAbsolutePath(),s.file.getAbsolutePath(),s.name,out.getAbsolutePath(),gen,names,big,small);
             JSONObject ro=new JSONObject(res);
-            if(!ro.optBoolean("ok",false)) throw new IOException(ro.optString("error","build falhou"));
+            if(!ro.optBoolean("ok",false)) throw new IOException(ro.optString("error",t("build falhou","build failed")));
             JSONArray fs=ro.optJSONArray("files"); int deployed=0;
             if(fs!=null) for(int i=0;i<fs.length();i++){ JSONObject fo=fs.getJSONObject(i);
               String gp=fo.optString("gamePath").replace('\\','/'); while(gp.startsWith("/")) gp=gp.substring(1);
@@ -590,17 +618,17 @@ public class BodySlideActivity extends Activity {
               File dst=new File(data,gp);
               if(dst.isFile()) copy(dst,new File(backup,gp));
               copy(src,dst); deployed++;
-              log("Build "+s.name+": saída "+src.getAbsolutePath()+" -> "+dst.getAbsolutePath());
+              log("Build "+s.name+t(": saída ",": output ")+src.getAbsolutePath()+" -> "+dst.getAbsolutePath());
             }
-            if(deployed==0) throw new IOException("nenhum mesh gerado/implantado");
+            if(deployed==0) throw new IOException(t("nenhum mesh gerado/implantado","no mesh generated/deployed"));
             ok++; files+=deployed; log("OK "+s.name+": "+deployed+" mesh(es)");
-          }catch(Exception e){ fail++; log("FALHOU "+s.name+": "+e.getMessage()); }
+          }catch(Exception e){ fail++; log(t("FALHOU ","FAILED ")+s.name+": "+e.getMessage()); }
         }
       }finally{
         final int fok=ok,ffail=fail,ffiles=files;
         runOnUiThread(()->{ busy=false; buildBtn.setEnabled(true); batchBtn.setEnabled(true);
-          status("Build: "+fok+" ok, "+ffail+" falhas, "+ffiles+" meshes");
-          log("Fim. Backup: "+backup.getAbsolutePath()+"\nStaging: "+staging.getAbsolutePath()); });
+          status("Build: "+fok+" ok, "+ffail+t(" falhas, "," failed, ")+ffiles+" meshes");
+          log(t("Fim. Backup: ","Done. Backup: ")+backup.getAbsolutePath()+"\nStaging: "+staging.getAbsolutePath()); });
       }
     });
   }
